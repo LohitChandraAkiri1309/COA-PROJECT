@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Memory Hierarchy Simulator — COA Group 5</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-badge">COA</div>
+      <div>
+        <h1>Memory Hierarchy Simulator</h1>
+        <p class="subtitle">Cache (SRAM) &bull; Main Memory (RAM) &bull; Secondary Memory (Disk) &mdash; Group 5</p>
+      </div>
+    </div>
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="sim-tab">Live Simulator</button>
+      <button class="tab" data-tab="compare-tab">Policy Comparison Lab</button>
+      <button class="tab" data-tab="theory-tab">Architecture &amp; Formulas</button>
+    </nav>
+  </header>
+
+  <main class="layout">
+    <!-- Left Configuration & Trace Panel -->
+    <aside class="sidebar">
+      <section class="card">
+        <h2>Hierarchy Configuration</h2>
+
+        <div class="group-label">L1 Cache (SRAM)</div>
+        <div class="form-grid">
+          <label>Cache Size
+            <select id="cfg-cache-size">
+              <option value="64">64 B</option>
+              <option value="128">128 B</option>
+              <option value="256" selected>256 B</option>
+              <option value="512">512 B</option>
+              <option value="1024">1024 B (1 KB)</option>
+            </select>
+          </label>
+          <label>Block Size
+            <select id="cfg-block-size">
+              <option value="8">8 B</option>
+              <option value="16" selected>16 B</option>
+              <option value="32">32 B</option>
+            </select>
+          </label>
+          <label>Associativity
+            <select id="cfg-assoc">
+              <option value="1">Direct-Mapped (1-Way)</option>
+              <option value="2" selected>2-Way Set Assoc.</option>
+              <option value="4">4-Way Set Assoc.</option>
+              <option value="0">Fully Associative</option>
+            </select>
+          </label>
+          <label>Cache Replacement
+            <select id="cfg-cache-policy">
+              <option value="LRU" selected>LRU</option>
+              <option value="FIFO">FIFO</option>
+              <option value="LFU">LFU</option>
+              <option value="RANDOM">Random</option>
+            </select>
+          </label>
+          <label>Write Policy
+            <select id="cfg-write-policy">
+              <option value="WRITE_BACK" selected>Write-Back (Dirty)</option>
+              <option value="WRITE_THROUGH">Write-Through</option>
+            </select>
+          </label>
+          <label>Cache Latency (cy)
+            <input type="number" id="cfg-cache-lat" value="1" min="1" max="20" />
+          </label>
+        </div>
+
+        <div class="group-label">Main Memory (RAM) &amp; Virtual Memory</div>
+        <div class="form-grid">
+          <label>RAM Size
+            <select id="cfg-ram-size">
+              <option value="192">192 B (3 frames @ 64B)</option>
+              <option value="256">256 B</option>
+              <option value="512">512 B</option>
+              <option value="1024" selected>1024 B (1 KB)</option>
+              <option value="2048">2048 B (2 KB)</option>
+              <option value="4096">4096 B (4 KB)</option>
+            </select>
+          </label>
+          <label>Page Size
+            <select id="cfg-page-size">
+              <option value="32">32 B</option>
+              <option value="64" selected>64 B</option>
+              <option value="128">128 B</option>
+              <option value="256">256 B</option>
+            </select>
+          </label>
+          <label>Page Replacement
+            <select id="cfg-page-policy">
+              <option value="LRU" selected>LRU</option>
+              <option value="FIFO">FIFO</option>
+              <option value="CLOCK">Clock (2nd Chance)</option>
+              <option value="OPTIMAL">Optimal (Belady)</option>
+            </select>
+          </label>
+          <label>RAM Latency (cy)
+            <input type="number" id="cfg-ram-lat" value="50" min="5" max="500" />
+          </label>
+        </div>
+
+        <div class="group-label">Secondary Memory (Disk / SSD)</div>
+        <div class="form-grid">
+          <label>Address Width
+            <select id="cfg-addr-bits">
+              <option value="12">12-bit (4 KB)</option>
+              <option value="16" selected>16-bit (64 KB)</option>
+            </select>
+          </label>
+          <label>Disk Latency (cy)
+            <input type="number" id="cfg-disk-lat" value="5000" min="100" max="100000" />
+          </label>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Workload Trace</h2>
+        <label class="full-label">Educational Preset
+          <select id="preset-select"></select>
+        </label>
+        <p id="preset-desc" class="muted small-note"></p>
+        <label class="full-label">Memory Access Trace (<code>R/W 0xADDR</code>)
+          <textarea id="trace-input" rows="8" spellcheck="false"></textarea>
+        </label>
+        <button id="btn-apply" class="btn btn-primary full-width">Apply Config &amp; Load Trace</button>
+
+        <div class="divider"></div>
+        <div class="group-label">Manual Single Access</div>
+        <div class="manual-row">
+          <select id="manual-op">
+            <option value="R">R</option>
+            <option value="W">W</option>
+          </select>
+          <input type="text" id="manual-addr" value="0x0040" placeholder="0x0040" />
+          <button id="btn-manual" class="btn btn-secondary">Execute</button>
+        </div>
+      </section>
+    </aside>
+
+    <!-- Main Workspace -->
+    <section class="workspace">
+      <div id="error-banner" class="error-banner hidden"></div>
+
+      <!-- TAB 1: LIVE SIMULATOR -->
+      <div id="sim-tab" class="tab-panel active">
+        <!-- Execution Controls -->
+        <div class="card control-bar">
+          <div class="btn-group">
+            <button id="btn-step" class="btn btn-primary">Step Next</button>
+            <button id="btn-play" class="btn btn-accent">Auto Play</button>
+            <button id="btn-run-all" class="btn btn-secondary">Run All</button>
+            <button id="btn-reset" class="btn btn-ghost">Reset</button>
+          </div>
+          <div class="speed-control">
+            <label for="play-speed">Speed</label>
+            <input type="range" id="play-speed" min="80" max="1000" value="350" />
+            <span id="progress-pill" class="pill">Step 0 / 0</span>
+          </div>
+        </div>
+
+        <!-- Address Breakdown & Pipeline Flow -->
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <h2>Address Anatomy &amp; Bit Fields</h2>
+              <span id="addr-badge" class="pill mono">Idle</span>
+            </div>
+            <div id="bit-geometry" class="muted small-note"></div>
+            <div class="bit-section">
+              <div class="bit-title">Cache Physical Breakdown (<span id="cache-bits-summary"></span>)</div>
+              <div class="bit-bar">
+                <div class="bit-seg seg-tag">
+                  <span class="seg-name">TAG</span>
+                  <span id="val-tag" class="seg-val">-</span>
+                </div>
+                <div class="bit-seg seg-idx">
+                  <span class="seg-name">INDEX</span>
+                  <span id="val-idx" class="seg-val">-</span>
+                </div>
+                <div class="bit-seg seg-off">
+                  <span class="seg-name">OFFSET</span>
+                  <span id="val-boff" class="seg-val">-</span>
+                </div>
+              </div>
+            </div>
+            <div class="bit-section">
+              <div class="bit-title">Virtual Memory Breakdown (<span id="vm-bits-summary"></span>)</div>
+              <div class="bit-bar">
+                <div class="bit-seg seg-vpn">
+                  <span class="seg-name">VPN &rarr; PFN</span>
+                  <span id="val-vpn" class="seg-val">-</span>
+                </div>
+                <div class="bit-seg seg-poff">
+                  <span class="seg-name">PAGE OFFSET</span>
+                  <span id="val-poff" class="seg-val">-</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>3-Level Data Flow Path</h2>
+              <span id="step-cycles-pill" class="pill">0 cycles</span>
+            </div>
+            <div class="flow-diagram">
+              <div id="node-cpu" class="flow-node">
+                <div class="node-title">CPU</div>
+                <div class="node-sub" id="node-cpu-sub">Ready</div>
+              </div>
+              <div class="flow-arrow">&harr;</div>
+              <div id="node-cache" class="flow-node">
+                <div class="node-title">L1 Cache</div>
+                <div class="node-sub" id="node-cache-sub">SRAM</div>
+              </div>
+              <div class="flow-arrow">&harr;</div>
+              <div id="node-ram" class="flow-node">
+                <div class="node-title">Main RAM</div>
+                <div class="node-sub" id="node-ram-sub">DRAM</div>
+              </div>
+              <div class="flow-arrow">&harr;</div>
+              <div id="node-disk" class="flow-node">
+                <div class="node-title">Secondary</div>
+                <div class="node-sub" id="node-disk-sub">SSD / HDD</div>
+              </div>
+            </div>
+            <div id="flow-message" class="flow-message">Load a trace or click "Step Next" to inspect memory traversal.</div>
+          </div>
+        </div>
+
+        <!-- KPI Summary Strip -->
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">Cache Hit Rate</div>
+            <div id="kpi-hit-rate" class="kpi-value">0.0%</div>
+            <div id="kpi-hit-sub" class="kpi-sub">0 hits / 0 misses</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">3C Misses (C / Cap / Conf)</div>
+            <div id="kpi-3c" class="kpi-value">0 / 0 / 0</div>
+            <div class="kpi-sub">Compulsory / Capacity / Conflict</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Page Fault Rate</div>
+            <div id="kpi-pf-rate" class="kpi-value">0.0%</div>
+            <div id="kpi-pf-sub" class="kpi-sub">0 faults | 0 RAM hits</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">AMAT (Avg Access Time)</div>
+            <div id="kpi-amat" class="kpi-value">0.0 cy</div>
+            <div id="kpi-cycles-sub" class="kpi-sub">Total: 0 cycles</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Disk I/O (Reads / Writes)</div>
+            <div id="kpi-disk" class="kpi-value">0 / 0</div>
+            <div id="kpi-speedup" class="kpi-sub">Speedup vs Disk: 0x</div>
+          </div>
+        </div>
+
+        <!-- Hardware Visualization Panels -->
+        <div class="grid-3">
+          <div class="card panel-scroll">
+            <div class="card-header">
+              <h2>L1 Cache Sets &amp; Lines</h2>
+              <span id="cache-geom-pill" class="pill"></span>
+            </div>
+            <div id="cache-view" class="hw-container"></div>
+          </div>
+
+          <div class="card panel-scroll">
+            <div class="card-header">
+              <h2>RAM Frames &amp; Page Table</h2>
+              <span id="ram-geom-pill" class="pill"></span>
+            </div>
+            <div id="ram-view" class="hw-container"></div>
+            <h3 class="subhead">Active Page Table (VPN &rarr; PFN)</h3>
+            <div id="pagetable-view" class="pt-grid"></div>
+          </div>
+
+          <div class="card panel-scroll">
+            <div class="card-header">
+              <h2>Secondary Memory (Disk)</h2>
+              <span id="disk-geom-pill" class="pill">0 pages</span>
+            </div>
+            <div id="disk-view" class="hw-container"></div>
+          </div>
+        </div>
+
+        <!-- Execution Trace Log -->
+        <div class="card">
+          <div class="card-header">
+            <h2>Execution Trace Log</h2>
+            <span class="muted small-note">Most recent accesses shown first</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Op</th>
+                  <th>Address</th>
+                  <th>VPN &rarr; PFN</th>
+                  <th>Tag / Set / Off</th>
+                  <th>Outcome</th>
+                  <th>3C Miss</th>
+                  <th>Cycles</th>
+                  <th>Notes</th>
+                </tr>
+              </thead>
+              <tbody id="history-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: POLICY COMPARISON LAB -->
+      <div id="compare-tab" class="tab-panel">
+        <div class="card">
+          <div class="card-header">
+            <h2>Comparative Sensitivity Analysis</h2>
+            <div class="btn-group">
+              <select id="compare-mode">
+                <option value="associativity">Cache Associativity (1-Way vs 2-Way vs 4-Way vs Full)</option>
+                <option value="cache_policy">Cache Replacement (LRU vs FIFO vs LFU vs Random)</option>
+                <option value="page_policy">Page Replacement (LRU vs FIFO vs Clock vs Optimal)</option>
+                <option value="write_policy">Write Policy (Write-Back vs Write-Through)</option>
+              </select>
+              <button id="btn-run-compare" class="btn btn-primary">Run Comparison on Current Trace</button>
+            </div>
+          </div>
+          <p class="muted small-note">
+            Evaluates the exact trace and hardware parameters from the left sidebar across each architectural variant.
+          </p>
+          <div id="compare-charts" class="compare-charts"></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Configuration</th>
+                  <th>Cache Hit Rate</th>
+                  <th>Hits / Misses</th>
+                  <th>Comp / Cap / Conf</th>
+                  <th>Page Faults</th>
+                  <th>Disk R / W</th>
+                  <th>AMAT (cy)</th>
+                  <th>Total Cycles</th>
+                </tr>
+              </thead>
+              <tbody id="compare-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 3: ARCHITECTURE & FORMULAS -->
+      <div id="theory-tab" class="tab-panel">
+        <div class="grid-2">
+          <div class="card">
+            <h2>Three-Level Memory Hierarchy Model</h2>
+            <p>
+              Modern computer systems bridge the <strong>Processor-Memory Speed Gap</strong> by exploiting
+              <strong>Temporal Locality</strong> (recently used data is likely needed again soon) and
+              <strong>Spatial Locality</strong> (nearby addresses are likely accessed together).
+            </p>
+            <ul class="theory-list">
+              <li><strong>Level 1 &mdash; Cache Memory (SRAM):</strong> Fastest (1&ndash;4 cycles), smallest capacity, stores blocks/lines indexed by <code>[Tag | Set Index | Block Offset]</code>.</li>
+              <li><strong>Level 2 &mdash; Main Memory (DRAM):</strong> Medium latency (50&ndash;100 cycles), organized into physical page frames mapped from virtual pages via the <strong>Page Table</strong>.</li>
+              <li><strong>Level 3 &mdash; Secondary Storage (SSD / HDD):</strong> Highest capacity, non-volatile backing store (5,000+ scaled cycles); accessed only on <strong>Page Faults</strong> and dirty frame swap-outs.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h2>Key COA Equations Used in This Simulator</h2>
+            <div class="formula-box">
+              <div><strong>Address Bit Partition (Cache):</strong></div>
+              <code>Block Offset = log2(Block Size)</code><br />
+              <code>Set Index = log2(Cache Size / (Block Size &times; Associativity))</code><br />
+              <code>Tag Bits = Address Bits &minus; Set Index &minus; Block Offset</code>
+            </div>
+            <div class="formula-box">
+              <div><strong>Average Memory Access Time (AMAT):</strong></div>
+              <code>AMAT = T_cache + MR_cache &times; (T_RAM + MR_RAM &times; T_disk)</code>
+            </div>
+            <div class="formula-box">
+              <div><strong>3C Miss Classification:</strong></div>
+              <code>Compulsory</code> (first-ever reference), <code>Capacity</code> (exceeds cache size), <code>Conflict</code> (set collision prevented by full associativity).
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
